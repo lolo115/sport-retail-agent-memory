@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sport retail">
+  <rect width="64" height="64" rx="14" fill="#0F6B5C"/>
+  <path d="M8 46 L24 22 L32 33 L40 20 L56 46 Z" fill="#FFFFFF"/>
+  <path d="M36 26 L40 20 L44 26 Z" fill="#F28C28"/>
+  <path d="M8 52 Q32 40 56 52" fill="none" stroke="#F28C28" stroke-width="4" stroke-linecap="round"/>
+</svg>

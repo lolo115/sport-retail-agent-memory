@@ -1,0 +1,20 @@
+# Manifeste de la Databricks App « sport-retail-agent-memory » (Coach Sport, version self-managed, données fictives).
+# Les variables d'environnement ci-dessous surchargent les valeurs par défaut de config.py.
+command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+env:
+  - name: WORKSPACE_EDITION    # « free » : bandeau et limites Free Edition affichés dans l'interface
+    value: free
+  - name: LB_ENDPOINT          # notre projet Lakebase : mémoire LangGraph + catalogue + journal
+    value: projects/sport-retail-agent-memory/branches/production/endpoints/primary
+  - name: PG_DATABASE
+    value: agent_memory
+  - name: LLM_API              # « serving » : endpoint Model Serving (Free Edition n'a pas de model service Unity AI Gateway)
+    value: serving
+  - name: LLM_MODEL            # endpoint Foundation Model API capable d'appeler des outils
+    value: databricks-qwen35-122b-a10b
+  - name: LLM_LABEL            # libellé affiché dans l'en-tête de l'interface
+    value: Qwen3.5 122B (Model Serving)
+  - name: DISTILL_MODEL        # modèle de la distillation (extraction JSON) : sans raisonnement, ~1 s
+    value: databricks-qwen3-next-80b-a3b-instruct
+  - name: EMBED_ENDPOINT       # embeddings multilingues, 1024 dimensions (mémoire + catalogue)
+    value: databricks-qwen3-embedding-0-6b

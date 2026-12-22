@@ -1,0 +1,8 @@
+# Environnement Python local / local Python environment
+.venv/
+__pycache__/
+*.pyc
+# État local de « databricks sync » (contient des chemins du workspace) / local sync state (workspace paths)
+.databricks/
+# Fichiers système / OS files
+.DS_Store
