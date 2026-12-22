@@ -17,4 +17,4 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.in
 ./deploy.sh all
 ```
 
-Notes pour le présentateur / presenter notes : [docs/NOTES-PRESENTATEUR.md](docs/NOTES-PRESENTATEUR.md).
+Prérequis techniques (modèles, environnement) / technical requirements (models, environment) : [docs/NOTES-PRESENTATEUR.md](docs/NOTES-PRESENTATEUR.md).

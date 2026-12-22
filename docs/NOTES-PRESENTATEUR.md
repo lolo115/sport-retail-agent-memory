@@ -1,45 +1,77 @@
-# Notes du présentateur (Coach Sport, Free Edition)
+# Prérequis techniques : modèles et environnement (Coach Sport, Free Edition)
 
-Notes destinées à la personne qui présente la démo ; les guides d'installation pour les utilisateurs sont
-[README.fr.md](../README.fr.md) et [README.en.md](../README.en.md).
+Ce document liste ce dont l'application a besoin pour fonctionner : les modèles d'IA et les critères qu'ils doivent
+remplir, puis l'environnement. Les guides d'installation sont [README.fr.md](../README.fr.md) et
+[README.en.md](../README.en.md).
 
-## Déroulé conseillé (talk track)
+## 1. Les trois modèles utilisés
 
-1. **Le décor** (onglet Architecture) : deux mémoires, court terme (checkpoints) et long terme (store + pgvector), dans
-   le même projet Lakebase que le catalogue.
-2. **Session 1** : Inès se présente ; dans l'inspecteur, les INSERT dans les checkpoints puis dans `store` /
-   `store_vectors` quand l'agent appelle `remember`.
-3. **Outils métier** : le stock du magasin de Lyon, une jointure SQL dans la même base que la mémoire.
-4. **Distiller la session** : la distillation « à froid », notre propre code.
-5. **Nouvelle session** : l'agent se souvient de la pointure sans la redemander (rappel pgvector).
-6. **Explorateur** : la mémoire est une table, on la requête et on la joint.
-7. **Droit à l'oubli** : `forget` sur un fait, puis l'effacement complet en une transaction.
-8. **Ce que Lakebase apporte** : branches, PITR, rôles Postgres, mise en veille, et les limites Free Edition.
+| Rôle | Endpoint Model Serving | Ce que le modèle doit savoir faire |
+|---|---|---|
+| Agent (conversation) | `databricks-qwen35-122b-a10b` | appeler des outils (« function calling »), y compris plusieurs à la fois ; respecter la consigne de ne citer que des produits renvoyés par le catalogue ; répondre en français et en anglais |
+| Distillation (résumé d'une session en faits) | `databricks-qwen3-next-80b-a3b-instruct` | renvoyer un objet JSON propre, rapidement ; aucun outil n'est nécessaire |
+| Embeddings (mémoire et catalogue) | `databricks-qwen3-embedding-0-6b` | produire des vecteurs de **1 024 dimensions**, multilingues (français et anglais) |
 
-Avant la démo : `./deploy.sh start` (l'App s'arrête au bout de 24 h), puis un premier message « à blanc » (le compute
-Lakebase et le modèle sont plus lents au premier appel). Inès doit être vierge : bouton d'effacement de l'onglet
-Sécurité & RGPD, ou `./deploy.sh test` qui se termine par son effacement.
+Les trois endpoints sont appelés par la route compatible OpenAI de Model Serving (`/serving-endpoints/chat/completions`
+pour les deux premiers, `/serving-endpoints/<nom>/invocations` pour les embeddings). L'application doit avoir le droit
+**CAN_QUERY** sur chacun : `./deploy.sh setup` les déclare comme ressources de l'App lors de sa création.
 
-## Choix des modèles (mesuré le 22/12/2026 sur Free Edition)
+## 2. Résultats des tests (Free Edition, 22/12/2026)
 
-Premier tour d'Inès, deux essais par modèle (l'agent doit appeler `remember` et `search_products`, sans inventer de SKU) :
+Critère pour l'agent, sur le premier message d'Inès (deux essais par modèle) : appeler `remember` et `search_products`,
+sans inventer de produit (tout SKU cité doit exister dans le catalogue).
 
 | Modèle | Résultat |
 |---|---|
-| `databricks-qwen35-122b-a10b` | réussi 2 fois sur 2, 5 à 7 s, aucun produit inventé : **modèle de l'agent** |
-| `databricks-gpt-oss-120b` | réussi, mais 70 à 130 s par tour |
-| `databricks-qwen3-next-80b-a3b-instruct` | saute des appels d'outils et invente des produits (marques réelles, SKU faux) : écarté pour l'agent |
-| `databricks-llama-4-maverick`, `databricks-meta-llama-3-3-70b-instruct` | endpoints dépréciés |
+| `databricks-qwen35-122b-a10b` | réussi 2 fois sur 2, 5 à 7 s : **retenu pour l'agent** |
+| `databricks-gpt-oss-120b` | réussi, mais 70 à 130 s par message : trop lent pour une démonstration |
+| `databricks-qwen3-next-80b-a3b-instruct` | saute des appels d'outils et invente des produits : écarté pour l'agent, **retenu pour la distillation** (environ 1 s, résultat stable sur 3 essais) |
+| `databricks-llama-4-maverick`, `databricks-meta-llama-3-3-70b-instruct` | endpoints dépréciés sur Free Edition |
 
-Qwen3.5 raisonne avant de répondre, sans moyen de le désactiver sur cet endpoint (`reasoning_effort` est accepté mais
-sans effet) : sur une distillation, il épuisait son budget de jetons sans rendre de JSON. La distillation utilise donc
-Qwen3-Next 80B (extraction en JSON, sans outil, environ 1 s, résultat stable sur 3 essais).
+Point d'attention : Qwen3.5 est un modèle « à raisonnement ». Il réfléchit avant de répondre (blocs `reasoning` puis
+`text`), et ce raisonnement ne peut pas être désactivé sur cet endpoint (`reasoning_effort` est accepté mais sans
+effet). D'où deux réglages :
 
-## Vérifications faites
+- un budget de 4 000 jetons de sortie pour l'agent (`max_tokens` dans `app/agent.py`) ;
+- un modèle sans raisonnement pour la distillation : avec Qwen3.5, le raisonnement consommait tout le budget et aucun
+  JSON n'était renvoyé.
 
-- Test de bout en bout (`scripts/test_deployed.py`, 14 contrôles) : 14 / 14 en local sur la base et les modèles
-  Free Edition.
-- Installation rejouée depuis une copie vierge du paquet : `check`, `create-project`, `setup`, `deploy` réussis ;
-  App en état RUNNING (le démarrage ouvre le pool Lakebase avec le service principal de l'App).
-- Le test sur l'URL déployée demande un profil CLI OAuth (`databricks auth login`) : le proxy des Apps refuse les
-  jetons d'accès personnels.
+Durée observée d'un message : environ 7 à 18 secondes, davantage pour le premier message après une mise en veille.
+
+## 3. Changer de modèle
+
+Les modèles se règlent dans `app/app.yaml`, sans toucher au code :
+
+| Variable | Rôle |
+|---|---|
+| `LLM_API` | `serving` (endpoint Model Serving, Free Edition) ou `gateway` (model service de Unity AI Gateway, workspace standard) |
+| `LLM_MODEL`, `LLM_LABEL` | modèle de l'agent et libellé affiché dans l'interface |
+| `DISTILL_MODEL` | modèle de la distillation |
+| `EMBED_ENDPOINT` | modèle d'embeddings |
+
+Ensuite :
+
+1. Donnez à l'App le droit d'appeler le nouvel endpoint : dans le workspace, ouvrez **Compute → Apps → l'App →
+   Edit → App resources** et ajoutez l'endpoint avec la permission *Can query*. Pour une nouvelle installation, il suffit
+   de modifier les variables `LLM`, `DISTILL` et `EMBED` en tête de `deploy.sh` avant `./deploy.sh setup`.
+2. Redéployez : `./deploy.sh deploy`.
+
+Un nouveau modèle d'agent doit remplir les critères de la partie 2. `./deploy.sh test` les vérifie : mémorisation,
+rappel dans une nouvelle session, oubli, effacement.
+
+Changer de modèle d'**embeddings** est plus lourd :
+
+- la dimension 1 024 est fixée dans le schéma (`vector(1024)` dans `sql/01_schema.sql`) et dans l'index du store
+  (`EMBED_DIMS` dans `app/config.py`, `dims` dans `scripts/setup_langgraph.py`) ;
+- les embeddings du catalogue sont pré-calculés avec qwen3 (`data/products_emb.jsonl`) ;
+- il faut donc recalculer ces fichiers et recréer les tables concernées.
+
+## 4. Environnement
+
+| Élément | Prérequis |
+|---|---|
+| Workspace | Databricks Free Edition (ou workspace standard avec `LLM_API=gateway`) |
+| Lakebase | un projet Postgres 17 (Free Edition : un seul par compte), extensions `vector` (pgvector) et `unaccent`, disponibles par défaut |
+| Databricks App | une App (Free Edition : 3 par compte, arrêt automatique 24 h après chaque démarrage ou redéploiement) |
+| Poste d'installation | CLI Databricks récente (commandes `databricks postgres`), Python 3.10 ou plus récent ; bash (macOS, Linux, WSL ou Git Bash sous Windows) |
+| Quota | Free Edition applique un quota quotidien : au-delà, le calcul et les modèles sont coupés jusqu'au lendemain |
